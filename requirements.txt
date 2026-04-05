@@ -1,0 +1,22 @@
+# RAG System Dependencies for Raspberry Pi 5 (8GB RAM)
+# LLaMA 3 8B Q4_K_M via llama.cpp
+
+# PDF text extraction (lightweight, ARM-compatible)
+pymupdf==1.25.4
+
+# Sentence embeddings (for vectorizing text chunks)
+sentence-transformers==3.4.1
+
+# FAISS vector similarity search (CPU-only for Pi)
+faiss-cpu==1.9.0.post1
+
+# llama.cpp Python bindings
+llama-cpp-python==0.3.8
+
+# Utilities
+numpy>=1.26.0
+tqdm>=4.66.0
+
+# Benchmarking
+psutil>=6.1.0
+tabulate>=0.9.0

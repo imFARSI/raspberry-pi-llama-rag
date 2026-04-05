@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Data files (generated, can be rebuilt)
+data/chunks.json
+data/chunks_metadata.json
+data/*.index
+
+# Results (keep for reference, but optional)
+# results/
+
+# Keep empty directories in git
+!data/.gitkeep
+!results/.gitkeep
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Model files (too large for git)
+*.gguf
+*.bin
+
+# Jupyter
+.ipynb_checkpoints/
