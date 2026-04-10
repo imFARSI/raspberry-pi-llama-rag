@@ -22,7 +22,7 @@ FAISS_METADATA_FILE = DATA_DIR / "chunks_metadata.json"
 
 # LLaMA model path — update to wherever you placed the GGUF file
 # Common locations after llama.cpp install:
-LLAMA_MODEL_PATH = Path.home() / "llama.cpp" / "models" / "Meta-Llama-3-8B-Instruct-Q4_K_M.gguf"
+LLAMA_MODEL_PATH = Path.home() / "llama.cpp" / "models" / "Llama-3.2-3B-Instruct-Q4_K_M.gguf"
 
 # If you stored it elsewhere, set the environment variable:
 #   export LLAMA_MODEL_PATH=/path/to/your/model.gguf
@@ -46,8 +46,8 @@ EMBEDDING_DIMENSION = 384
 # ──────────────────────────────────────────────
 # LLaMA inference parameters (tuned for 8 GB Pi 5)
 # ──────────────────────────────────────────────
-LLAMA_N_CTX = 2048        # context window (keep small to save RAM)
-LLAMA_N_BATCH = 64        # batch size for prompt processing
+LLAMA_N_CTX = 1024        # context window (keep small to save RAM)
+LLAMA_N_BATCH = 512       # batch size for prompt processing
 LLAMA_N_THREADS = 4       # Pi 5 has 4 Cortex-A76 cores
 LLAMA_N_GPU_LAYERS = 0    # no GPU on Pi
 LLAMA_MAX_TOKENS = 512    # max tokens to generate per response
@@ -58,18 +58,14 @@ LLAMA_REPEAT_PENALTY = 1.1
 # ──────────────────────────────────────────────
 # Retrieval parameters
 # ──────────────────────────────────────────────
-TOP_K_CHUNKS = 3          # number of chunks to retrieve per query
+TOP_K_CHUNKS = 1          # number of chunks to retrieve per query (reduced for speed)
 
 # ──────────────────────────────────────────────
 # Prompt template (LLaMA 3 Instruct format)
 # ──────────────────────────────────────────────
-SYSTEM_PROMPT = (
-    "You are a helpful assistant that answers questions about robotics. "
-    "Use ONLY the provided context to answer. If the context does not contain "
-    "enough information, say so honestly. Be concise and accurate."
-)
+SYSTEM_PROMPT = "Answer concisely using ONLY the provided context."
 
-RAG_PROMPT_TEMPLATE = """<|begin_of_text|><|start_header_id|>system<|end_header_id|>
+RAG_PROMPT_TEMPLATE = """<|start_header_id|>system<|end_header_id|>
 
 {system_prompt}<|eot_id|><|start_header_id|>user<|end_header_id|>
 

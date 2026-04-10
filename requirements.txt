@@ -20,3 +20,7 @@ tqdm>=4.66.0
 # Benchmarking
 psutil>=6.1.0
 tabulate>=0.9.0
+
+# Web Interface
+flask>=3.0.0
+

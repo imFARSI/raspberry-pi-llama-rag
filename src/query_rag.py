@@ -21,10 +21,8 @@ from pathlib import Path
 # Ensure src/ is on the path so this script works from any directory
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import faiss
 import numpy as np
 from llama_cpp import Llama
-from sentence_transformers import SentenceTransformer
 
 from config import (
     FAISS_INDEX_FILE,
@@ -57,6 +55,9 @@ class RAGSystem:
 
     def load_index(self):
         """Load the FAISS index and chunk metadata."""
+        if self.index is not None: return
+        import faiss # Lazy load
+        
         print("📚 Loading FAISS index...")
         start = time.time()
 
@@ -75,6 +76,9 @@ class RAGSystem:
 
     def load_embedding_model(self):
         """Load the sentence-transformer model for query encoding."""
+        if self.embed_model is not None: return
+        from sentence_transformers import SentenceTransformer # Lazy load
+        
         print(f"🧠 Loading embedding model: {EMBEDDING_MODEL_NAME}")
         start = time.time()
         self.embed_model = SentenceTransformer(EMBEDDING_MODEL_NAME)
@@ -92,19 +96,37 @@ class RAGSystem:
             sys.exit(1)
 
         start = time.time()
-        self.llm = Llama(
-            model_path=str(LLAMA_MODEL_PATH),
-            n_ctx=LLAMA_N_CTX,
-            n_batch=LLAMA_N_BATCH,
-            n_threads=LLAMA_N_THREADS,
-            n_gpu_layers=LLAMA_N_GPU_LAYERS,
-            verbose=False,
-        )
+        try:
+            self.llm = Llama(
+                model_path=str(LLAMA_MODEL_PATH),
+                n_ctx=LLAMA_N_CTX,
+                n_batch=LLAMA_N_BATCH,
+                n_threads=LLAMA_N_THREADS,
+                n_threads_batch=LLAMA_N_THREADS, # CRITICAL for fast prompt ingestion!
+                n_gpu_layers=LLAMA_N_GPU_LAYERS,
+                verbose=False,
+            )
+        except TypeError:
+            # Fallback for older llama_cpp versions that don't have n_threads_batch
+            self.llm = Llama(
+                model_path=str(LLAMA_MODEL_PATH),
+                n_ctx=LLAMA_N_CTX,
+                n_batch=LLAMA_N_BATCH,
+                n_threads=LLAMA_N_THREADS,
+                n_gpu_layers=LLAMA_N_GPU_LAYERS,
+                verbose=False,
+            )
         self.timings["llm_load"] = time.time() - start
         print(f"   Model loaded in {self.timings['llm_load']:.2f}s")
 
     def retrieve(self, query: str, top_k: int = TOP_K_CHUNKS) -> tuple[list[dict], float]:
         """Retrieve the top-k most relevant chunks for a query."""
+        import faiss
+        if self.embed_model is None:
+            self.load_embedding_model()
+        if self.index is None:
+            self.load_index()
+            
         start = time.time()
 
         # Encode the query
@@ -127,24 +149,27 @@ class RAGSystem:
         retrieval_time = time.time() - start
         return results, retrieval_time
 
-    def generate(self, query: str, context_chunks: list[dict]) -> tuple[str, dict]:
+    def generate(self, query: str, context_chunks: list[dict], use_rag: bool = True, silent: bool = False) -> tuple[str, dict]:
         """Generate an answer using LLaMA with the retrieved context."""
-        # Build the context string
-        context_parts = []
-        for i, chunk in enumerate(context_chunks, 1):
-            context_parts.append(f"[Source: Page {chunk['page']}]\n{chunk['text']}")
-        context = "\n\n".join(context_parts)
+        if use_rag:
+            # Build the context string
+            context_parts = []
+            for i, chunk in enumerate(context_chunks, 1):
+                context_parts.append(f"[Source: Page {chunk['page']}]\n{chunk['text']}")
+            context = "\n\n".join(context_parts)
 
-        # Format the prompt using LLaMA 3 instruct template
-        prompt = RAG_PROMPT_TEMPLATE.format(
-            system_prompt=SYSTEM_PROMPT,
-            context=context,
-            question=query,
-        )
+            # Format the prompt using LLaMA 3 instruct template
+            prompt = RAG_PROMPT_TEMPLATE.format(
+                system_prompt=SYSTEM_PROMPT,
+                context=context,
+                question=query,
+            )
+        else:
+            prompt = f"<|start_header_id|>system<|end_header_id|>\n\nYou are a helpful AI assistant.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n{query}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
 
-        # Generate
-        start = time.time()
-        response = self.llm(
+        # Generate with streaming to separate reading time from typing time
+        start_time = time.time()
+        response_stream = self.llm(
             prompt,
             max_tokens=LLAMA_MAX_TOKENS,
             temperature=LLAMA_TEMPERATURE,
@@ -152,48 +177,147 @@ class RAGSystem:
             repeat_penalty=LLAMA_REPEAT_PENALTY,
             stop=["<|eot_id|>", "<|end_of_text|>"],
             echo=False,
+            stream=True
         )
-        generation_time = time.time() - start
 
-        answer = response["choices"][0]["text"].strip()
-        usage = response.get("usage", {})
+        first_token_time = None
+        answer_parts = []
+        completion_tokens = 0
+
+        if not silent:
+            print(f"   ", end="", flush=True)
+        for chunk in response_stream:
+            if first_token_time is None:
+                first_token_time = time.time()
+            text = chunk["choices"][0]["text"]
+            answer_parts.append(text)
+            if not silent:
+                print(text, end="", flush=True)
+            completion_tokens += 1
+            
+        if not silent:
+            print() 
+        end_time = time.time()
+
+        answer = "".join(answer_parts).strip()
+        if first_token_time is None:
+            first_token_time = end_time
+            
+        prompt_processing_s = first_token_time - start_time
+        generation_time_only_s = end_time - first_token_time
+
+        try:
+            prompt_tokens_count = len(self.llm.tokenize(prompt.encode('utf-8')))
+        except:
+            prompt_tokens_count = 0
 
         stats = {
-            "generation_time_s": generation_time,
-            "prompt_tokens": usage.get("prompt_tokens", 0),
-            "completion_tokens": usage.get("completion_tokens", 0),
+            "prompt_time_s": prompt_processing_s,
+            "generation_time_s": generation_time_only_s,
+            "prompt_tokens": prompt_tokens_count,
+            "completion_tokens": completion_tokens,
             "tokens_per_second": (
-                usage.get("completion_tokens", 0) / generation_time
-                if generation_time > 0 else 0
+                completion_tokens / generation_time_only_s 
+                if generation_time_only_s > 0 else 0
             ),
         }
 
         return answer, stats
 
-    def query(self, question: str) -> dict:
+    def generate_stream(self, query: str, context_chunks: list[dict], use_rag: bool = True):
+        """Generate an answer using LLaMA and yield JSON chunks for streaming."""
+        if use_rag:
+            context_parts = []
+            for i, chunk in enumerate(context_chunks, 1):
+                context_parts.append(f"[Source: Page {chunk['page']}]\n{chunk['text']}")
+            context = "\n\n".join(context_parts)
+
+            prompt = RAG_PROMPT_TEMPLATE.format(
+                system_prompt=SYSTEM_PROMPT,
+                context=context,
+                question=query,
+            )
+        else:
+            prompt = f"<|start_header_id|>system<|end_header_id|>\n\nYou are a helpful AI assistant.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\n{query}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n"
+
+        start_time = time.time()
+        response_stream = self.llm(
+            prompt,
+            max_tokens=LLAMA_MAX_TOKENS,
+            temperature=LLAMA_TEMPERATURE,
+            top_p=LLAMA_TOP_P,
+            repeat_penalty=LLAMA_REPEAT_PENALTY,
+            stop=["<|eot_id|>", "<|end_of_text|>"],
+            echo=False,
+            stream=True
+        )
+
+        first_token_time = None
+        completion_tokens = 0
+
+        for chunk in response_stream:
+            if first_token_time is None:
+                first_token_time = time.time()
+            text = chunk["choices"][0]["text"]
+            completion_tokens += 1
+            yield {"type": "token", "text": text}
+            
+        end_time = time.time()
+        if first_token_time is None:
+            first_token_time = end_time
+            
+        prompt_processing_s = first_token_time - start_time
+        generation_time_only_s = end_time - first_token_time
+
+        try:
+            prompt_tokens_count = len(self.llm.tokenize(prompt.encode('utf-8')))
+        except:
+            prompt_tokens_count = 0
+
+        stats = {
+            "prompt_time_s": prompt_processing_s,
+            "generation_time_s": generation_time_only_s,
+            "prompt_tokens": prompt_tokens_count,
+            "completion_tokens": completion_tokens,
+            "tokens_per_second": (
+                completion_tokens / generation_time_only_s 
+                if generation_time_only_s > 0 else 0
+            ),
+        }
+
+        yield {"type": "stats", "stats": stats}
+
+    def query(self, question: str, use_rag: bool = True, silent: bool = False) -> dict:
         """Full RAG pipeline: retrieve → generate → return results."""
-        print(f"\n{'='*60}")
-        print(f"❓ Query: {question}")
-        print(f"{'='*60}")
+        if not silent:
+            print(f"\n{'='*60}")
+            print(f"❓ Query: {question}")
+            print(f"{'='*60}")
 
-        # Retrieve
-        chunks, retrieval_time = self.retrieve(question)
-        print(f"\n🔍 Retrieved {len(chunks)} chunks in {retrieval_time*1000:.1f}ms:")
-        for i, chunk in enumerate(chunks, 1):
-            print(f"   [{i}] Page {chunk['page']} (score={chunk['score']:.4f})")
-            print(f"       \"{chunk['text'][:80]}...\"")
+        chunks = []
+        retrieval_time = 0.0
 
-        # Generate
-        print(f"\n💬 Generating answer...")
-        answer, stats = self.generate(question, chunks)
+        if use_rag:
+            # Retrieve
+            chunks, retrieval_time = self.retrieve(question)
+            if not silent:
+                print(f"\n🔍 Retrieved {len(chunks)} chunks in {retrieval_time*1000:.1f}ms:")
+                for i, chunk in enumerate(chunks, 1):
+                    print(f"   [{i}] Page {chunk['page']} (score={chunk['score']:.4f})")
+                    print(f"       \"{chunk['text'][:80]}...\"")
 
-        print(f"\n📝 Answer:")
-        print(f"   {answer}")
-        print(f"\n⏱️  Stats:")
-        print(f"   Retrieval: {retrieval_time*1000:.1f}ms")
-        print(f"   Generation: {stats['generation_time_s']:.2f}s")
-        print(f"   Tokens: {stats['prompt_tokens']} prompt + {stats['completion_tokens']} completion")
-        print(f"   Speed: {stats['tokens_per_second']:.2f} tokens/sec")
+        if not silent:
+            print(f"\n📝 Answer:")
+            
+        answer, stats = self.generate(question, chunks, use_rag=use_rag, silent=silent)
+
+        if not silent:
+            print(f"\n⏱️  Stats:")
+            print(f"   Retrieval Time: {retrieval_time*1000:.1f}ms")
+            print(f"   Prompt Reading (Context): {stats['prompt_time_s']:.2f}s")
+            print(f"   Typing Generation: {stats['generation_time_s']:.2f}s")
+            print(f"   True Speed: {stats['tokens_per_second']:.2f} tokens/sec")
+            print(f"   Tokens: {stats['prompt_tokens']} prompt (context) + {stats['completion_tokens']} generated")
 
         return {
             "question": question,

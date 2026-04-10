@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Farsi's RAG System</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap');
+
+        :root {
+            --bg-color: #0d1117;
+            --container-bg: rgba(22, 27, 34, 0.7);
+            --border-color: rgba(255, 255, 255, 0.1);
+            --text-color: #e6edf3;
+            --accent-color: #58a6ff;
+            --user-bubble: #1f6feb;
+            --ai-bubble: rgba(48, 54, 61, 0.8);
+            --stats-bg: rgba(0, 0, 0, 0.4);
+            --stats-color: #8b949e;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            background-image: radial-gradient(circle at 50% 0%, rgba(88, 166, 255, 0.15), transparent 50%);
+            color: var(--text-color);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            overflow: hidden;
+        }
+
+        header {
+            width: 100%;
+            max-width: 900px;
+            padding: 20px;
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            align-items: center;
+            z-index: 10;
+        }
+
+        h1 {
+            font-weight: 800;
+            font-size: 1.5rem;
+            letter-spacing: 1px;
+            background: -webkit-linear-gradient(#fff, #8b949e);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-transform: uppercase;
+        }
+
+        /* Toggle Switch */
+        .toggle-container {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: rgba(0,0,0,0.3);
+            padding: 8px 16px;
+            border-radius: 30px;
+            border: 1px solid var(--border-color);
+            backdrop-filter: blur(10px);
+        }
+
+        .toggle-label {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--stats-color);
+            transition: color 0.3s;
+        }
+        .toggle-label.active { color: #fff; }
+
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 50px;
+            height: 26px;
+        }
+
+        .switch input { opacity: 0; width: 0; height: 0; }
+
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #30363d;
+            border-radius: 34px;
+            transition: .4s;
+        }
+
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 4px;
+            bottom: 4px;
+            background-color: white;
+            border-radius: 50%;
+            transition: .4s;
+        }
+
+        input:checked + .slider { background-color: var(--accent-color); }
+        input:checked + .slider:before { transform: translateX(24px); }
+
+        /* Chat Layout */
+        main {
+            flex-grow: 1;
+            width: 100%;
+            max-width: 900px;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            gap: 20px;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+        }
+
+        .message {
+            max-width: 80%;
+            padding: 15px 20px;
+            border-radius: 20px;
+            animation: fadeIn 0.4s ease-out forwards;
+            line-height: 1.5;
+            font-size: 0.95rem;
+        }
+
+        .user-msg {
+            align-self: flex-end;
+            background-color: var(--user-bubble);
+            border-bottom-right-radius: 4px;
+        }
+
+        .ai-msg {
+            align-self: flex-start;
+            background-color: var(--ai-bubble);
+            border: 1px solid var(--border-color);
+            border-bottom-left-radius: 4px;
+            backdrop-filter: blur(10px);
+        }
+
+        .stats-block {
+            margin-top: 15px;
+            padding: 12px;
+            background: var(--stats-bg);
+            border-radius: 8px;
+            border-left: 3px solid var(--accent-color);
+            font-family: monospace;
+            font-size: 0.85rem;
+            color: var(--stats-color);
+            white-space: pre-line;
+            line-height: 1.4;
+        }
+
+        /* Input Area */
+        .input-area {
+            width: 100%;
+            max-width: 900px;
+            padding: 20px;
+            background: rgba(13, 17, 23, 0.8);
+            backdrop-filter: blur(10px);
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            gap: 10px;
+        }
+
+        input[type="text"] {
+            flex-grow: 1;
+            padding: 15px 20px;
+            border-radius: 30px;
+            border: 1px solid var(--border-color);
+            background: rgba(22, 27, 34, 0.5);
+            color: white;
+            font-size: 1rem;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+        input[type="text"]:focus { border-color: var(--accent-color); }
+
+        button {
+            padding: 0 25px;
+            border-radius: 30px;
+            border: none;
+            background: var(--accent-color);
+            color: white;
+            font-weight: 600;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: transform 0.1s, opacity 0.2s;
+        }
+        button:hover { opacity: 0.9; }
+        button:active { transform: scale(0.95); }
+        button:disabled { background: #30363d; cursor: not-allowed; transform: none; }
+
+        /* Loader */
+        .typing-indicator {
+            display: inline-block;
+            font-style: italic;
+            color: var(--stats-color);
+            padding: 15px 20px;
+            background-color: var(--ai-bubble);
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            border-bottom-left-radius: 4px;
+            align-self: flex-start;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.5; }
+            50% { opacity: 1; }
+            100% { opacity: 0.5; }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>FARSI'S RASPBERRY PI -RAG WITH LLMA</h1>
+        <div class="toggle-container">
+            <span class="toggle-label" id="label-llm">Just LLaMA</span>
+            <label class="switch">
+                <input type="checkbox" id="mode-toggle" checked>
+                <span class="slider"></span>
+            </label>
+            <span class="toggle-label active" id="label-rag">RAG Mode</span>
+        </div>
+    </header>
+
+    <main id="chat-container">
+        <!-- Chat bubbles will go here -->
+    </main>
+
+    <div class="input-area">
+        <input type="text" id="user-input" placeholder="Ask something..." autocomplete="off">
+        <button id="send-btn">Send</button>
+        <button id="stop-btn" style="display: none; background: #e03131;">Stop</button>
+    </div>
+
+    <script>
+        const chatContainer = document.getElementById('chat-container');
+        const userInput = document.getElementById('user-input');
+        const sendBtn = document.getElementById('send-btn');
+        const stopBtn = document.getElementById('stop-btn');
+        const modeToggle = document.getElementById('mode-toggle');
+        const labelLlm = document.getElementById('label-llm');
+        const labelRag = document.getElementById('label-rag');
+        
+        let abortController = null;
+
+        modeToggle.addEventListener('change', () => {
+            if (modeToggle.checked) {
+                labelRag.classList.add('active');
+                labelLlm.classList.remove('active');
+            } else {
+                labelLlm.classList.add('active');
+                labelRag.classList.remove('active');
+            }
+        });
+
+        stopBtn.addEventListener('click', () => {
+            if (abortController) {
+                abortController.abort();
+            }
+        });
+
+        async function sendMessage() {
+            const text = userInput.value.trim();
+            if (!text) return;
+
+            addMessage(text, 'user-msg');
+            userInput.value = '';
+            
+            sendBtn.style.display = 'none';
+            stopBtn.style.display = 'block';
+            userInput.disabled = true;
+            
+            const aiMsgDiv = document.createElement('div');
+            aiMsgDiv.className = 'message ai-msg';
+            
+            const textNode = document.createElement('div');
+            const cursorNode = document.createElement('span');
+            cursorNode.textContent = '▋';
+            cursorNode.style.animation = 'pulse 1s infinite';
+            
+            aiMsgDiv.appendChild(textNode);
+            aiMsgDiv.appendChild(cursorNode);
+            chatContainer.appendChild(aiMsgDiv);
+            scrollToBottom();
+
+            abortController = new AbortController();
+
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ question: text, use_rag: modeToggle.checked }),
+                    signal: abortController.signal
+                });
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder("utf-8");
+                let buffer = "";
+                let retrievalTimeMs = 0;
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    
+                    buffer += decoder.decode(value, { stream: true });
+                    let lines = buffer.split("\n");
+                    buffer = lines.pop(); // keep incomplete line in buffer
+                    
+                    for (let line of lines) {
+                        if (!line.trim()) continue;
+                        const data = JSON.parse(line);
+                        
+                        if (data.type === "retrieval") {
+                            retrievalTimeMs = data.retrieval_time_ms;
+                        } 
+                        else if (data.type === "token") {
+                            textNode.textContent += data.text;
+                            scrollToBottom();
+                        } 
+                        else if (data.type === "stats") {
+                            const statsNode = document.createElement('div');
+                            statsNode.className = 'stats-block';
+                            statsNode.textContent = `Stats:\n   Retrieval Time: ${retrievalTimeMs.toFixed(2)}ms\n   Prompt Reading (Context): ${data.stats.prompt_time_s.toFixed(2)}s\n   Typing Generation: ${data.stats.generation_time_s.toFixed(2)}s\n   True Speed: ${data.stats.tokens_per_second.toFixed(2)} tokens/sec\n   Tokens: ${data.stats.prompt_tokens} prompt (context) + ${data.stats.completion_tokens} generated`;
+                            aiMsgDiv.appendChild(statsNode);
+                        }
+                        else if (data.type === "error") {
+                            textNode.textContent += "\n[Error: " + data.error + "]";
+                        }
+                    }
+                }
+            } catch (err) {
+                if (err.name === 'AbortError') {
+                    textNode.textContent += " [Stopped by user]";
+                } else {
+                    textNode.textContent += "\n[Network Error: Could not connect or backend crashed.]";
+                }
+            } finally {
+                cursorNode.remove();
+                sendBtn.style.display = 'block';
+                stopBtn.style.display = 'none';
+                userInput.disabled = false;
+                userInput.focus();
+                abortController = null;
+                scrollToBottom();
+            }
+        }
+
+        function addMessage(text, className) {
+            const div = document.createElement('div');
+            div.className = `message ${className}`;
+            div.textContent = text;
+            chatContainer.appendChild(div);
+            scrollToBottom();
+        }
+
+        function scrollToBottom() {
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        }
+
+        sendBtn.addEventListener('click', sendMessage);
+        userInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+
+        // Welcome message
+        addMessage("Hello! I am your Raspberry Pi 5 Assistant. Ask me a question, and toggle my mode at the top!", 'ai-msg');
+    </script>
+</body>
+</html>
