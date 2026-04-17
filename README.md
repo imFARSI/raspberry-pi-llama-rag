@@ -13,7 +13,7 @@
 ## 🎥 Real-Time Demo
 *(Watch the Raspberry Pi 5 seamlessly process RAG streams entirely on-device!)*
 
-https://github.com/imFARSI/raspberry-pi-llama-rag/blob/master/demo_video.mp4
+<video src="https://raw.githubusercontent.com/imFARSI/raspberry-pi-llama-rag/master/demo_video.mp4" width="100%" controls="controls" muted="muted"></video>
 
 ---
 
