@@ -10,6 +10,13 @@
 
 ---
 
+## 🎥 Real-Time Demo
+*(Watch the Raspberry Pi 5 seamlessly process RAG streams entirely on-device!)*
+
+https://github.com/imFARSI/raspberry-pi-llama-rag/raw/master/demo_video.mp4
+
+---
+
 ## 📋 What This Project Does
 
 This codebase is a heavily optimized **Retrieval-Augmented Generation (RAG)** pipeline custom-tailored to bypass the strict physical hardware constraints of ARM architectures (like the Raspberry Pi 5).
