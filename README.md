@@ -6,6 +6,10 @@
 ![Flask](https://img.shields.io/badge/Flask-Web%20UI-black?logo=flask)
 ![Raspberry Pi](https://img.shields.io/badge/Raspberry%20Pi-5%20(8GB)-red?logo=raspberry-pi)
 ![LLaMA](https://img.shields.io/badge/LLaMA-3.2%203B-purple)
+
+https://github.com/user-attachments/assets/a738fa76-2880-474a-b299-f7e94855c1b4
+
+
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 ---
